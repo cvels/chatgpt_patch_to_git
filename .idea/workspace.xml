@@ -4,13 +4,9 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="e3f80a39-0b2f-4229-afad-3e99574cdc8a" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/.idea/chatgpt_patch_to_git.iml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/modules.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/chatgpt_patch_to_git.py" afterDir="false" />
+    <list default="true" id="e3f80a39-0b2f-4229-afad-3e99574cdc8a" name="Changes" comment="De bedoeling is om een script te maken dat deze chatgpt diff van hierboven herwerkt naar een volledig git compatibel formaat door de chatgpt diff te gaan verfieren met de files zoals ze op het systeem staan, en dan de hunks juist invullen. Hou er rekening mee dat deze hunk informatie cumulatief is denk ik (graag nakijken) . als je ergens 10 lijnen toevoegt, heeft dit impact op de volgende hunk denk ik, en kan je mogelijks niet altijd de regel lijnen van de originele file gebruiken&#10;De tool negeert ongeldige hunk-ranges en reconstrueert de gewenste doelfile door de blokinhoud te interpreteren (+ = toevoegen, - = verwijderen, anders context), vergelijkt die met de huidige files op schijf, bouwt de juiste hunks met offsets en maakt 1 samengestelde patch. Meerdere updates van hetzelfde bestand worden automatisch samengevoegd.&#10;&#10;Belangrijkste features&#10;✅ Herkent *** Update File: …, *** Add File: …, *** Delete File: …&#10;✅ Verwerkt inhoud na @@ (of heel blok) als doelversie van het bestand&#10;(regels met + → opnemen zonder +, regels met - → weglaten)&#10;✅ Controleert tegen files op je filesystem (repo root) en maakt correcte unified hunks (met context)&#10;✅ Houdt cumulatieve wijzigingen bij: meerdere blokken voor hetzelfde pad → één finale diff&#10;✅ Zet bestandsmodi (100644/100755) correct voor added/deleted&#10;✅ Geen externe deps; getest met Python 3.12&#10;Verplicht -i (geen stdin fallback, zoals gevraagd).&#10;Help met -h, --help, of /?.&#10;Herkenningslogica:&#10;Eerst probeert het *** Begin Patch-blokken te parsen.&#10;Vinden we die niet, dan wordt een unified/generic git patch parser gebruikt:&#10;Groepeert per --- … / +++ …&#10;Bepaalt modus: new (add), delete, modify&#10;Neemt alle @@ hunks over en reconstrueert de doelversie (inclusief meerdere hunks per bestand).&#10;Output: --format patch|raw|both zoals eerder.&#10;Robuuster tegen “anders opgemaakte” ChatGPT-diffs en losse unified diffs.">
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/chatgpt_patch_to_git.py" beforeDir="false" afterPath="$PROJECT_DIR$/chatgpt_patch_to_git.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -20,6 +16,18 @@
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
+  <component name="GitHubPullRequestSearchHistory"><![CDATA[{
+  "lastFilter": {
+    "state": "OPEN",
+    "assignee": "cvels"
+  }
+}]]></component>
+  <component name="GithubPullRequestsUISettings"><![CDATA[{
+  "selectedUrlAndAccountId": {
+    "url": "https://github.com/cvels/chatgpt_patch_to_git.git",
+    "accountId": "ea6dc00b-285f-45a0-a82d-0a5d1ffd59f7"
+  }
+}]]></component>
   <component name="ProjectColorInfo"><![CDATA[{
   "associatedIndex": 8
 }]]></component>
@@ -58,12 +66,25 @@
       <option name="number" value="Default" />
       <option name="presentableId" value="Default" />
       <updated>1756546886700</updated>
-      <workItem from="1756546887717" duration="2868000" />
+      <workItem from="1756546887717" duration="4033000" />
     </task>
+    <task id="LOCAL-00001" summary="De bedoeling is om een script te maken dat deze chatgpt diff van hierboven herwerkt naar een volledig git compatibel formaat door de chatgpt diff te gaan verfieren met de files zoals ze op het systeem staan, en dan de hunks juist invullen. Hou er rekening mee dat deze hunk informatie cumulatief is denk ik (graag nakijken) . als je ergens 10 lijnen toevoegt, heeft dit impact op de volgende hunk denk ik, en kan je mogelijks niet altijd de regel lijnen van de originele file gebruiken&#10;De tool negeert ongeldige hunk-ranges en reconstrueert de gewenste doelfile door de blokinhoud te interpreteren (+ = toevoegen, - = verwijderen, anders context), vergelijkt die met de huidige files op schijf, bouwt de juiste hunks met offsets en maakt 1 samengestelde patch. Meerdere updates van hetzelfde bestand worden automatisch samengevoegd.&#10;&#10;Belangrijkste features&#10;✅ Herkent *** Update File: …, *** Add File: …, *** Delete File: …&#10;✅ Verwerkt inhoud na @@ (of heel blok) als doelversie van het bestand&#10;(regels met + → opnemen zonder +, regels met - → weglaten)&#10;✅ Controleert tegen files op je filesystem (repo root) en maakt correcte unified hunks (met context)&#10;✅ Houdt cumulatieve wijzigingen bij: meerdere blokken voor hetzelfde pad → één finale diff&#10;✅ Zet bestandsmodi (100644/100755) correct voor added/deleted&#10;✅ Geen externe deps; getest met Python 3.12&#10;Verplicht -i (geen stdin fallback, zoals gevraagd).&#10;Help met -h, --help, of /?.&#10;Herkenningslogica:&#10;Eerst probeert het *** Begin Patch-blokken te parsen.&#10;Vinden we die niet, dan wordt een unified/generic git patch parser gebruikt:&#10;Groepeert per --- … / +++ …&#10;Bepaalt modus: new (add), delete, modify&#10;Neemt alle @@ hunks over en reconstrueert de doelversie (inclusief meerdere hunks per bestand).&#10;Output: --format patch|raw|both zoals eerder.&#10;Robuuster tegen “anders opgemaakte” ChatGPT-diffs en losse unified diffs.">
+      <option name="closed" value="true" />
+      <created>1756554617332</created>
+      <option name="number" value="00001" />
+      <option name="presentableId" value="LOCAL-00001" />
+      <option name="project" value="LOCAL" />
+      <updated>1756554617332</updated>
+    </task>
+    <option name="localTasksCounter" value="2" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
     <option name="version" value="3" />
+  </component>
+  <component name="VcsManagerConfiguration">
+    <MESSAGE value="De bedoeling is om een script te maken dat deze chatgpt diff van hierboven herwerkt naar een volledig git compatibel formaat door de chatgpt diff te gaan verfieren met de files zoals ze op het systeem staan, en dan de hunks juist invullen. Hou er rekening mee dat deze hunk informatie cumulatief is denk ik (graag nakijken) . als je ergens 10 lijnen toevoegt, heeft dit impact op de volgende hunk denk ik, en kan je mogelijks niet altijd de regel lijnen van de originele file gebruiken&#10;De tool negeert ongeldige hunk-ranges en reconstrueert de gewenste doelfile door de blokinhoud te interpreteren (+ = toevoegen, - = verwijderen, anders context), vergelijkt die met de huidige files op schijf, bouwt de juiste hunks met offsets en maakt 1 samengestelde patch. Meerdere updates van hetzelfde bestand worden automatisch samengevoegd.&#10;&#10;Belangrijkste features&#10;✅ Herkent *** Update File: …, *** Add File: …, *** Delete File: …&#10;✅ Verwerkt inhoud na @@ (of heel blok) als doelversie van het bestand&#10;(regels met + → opnemen zonder +, regels met - → weglaten)&#10;✅ Controleert tegen files op je filesystem (repo root) en maakt correcte unified hunks (met context)&#10;✅ Houdt cumulatieve wijzigingen bij: meerdere blokken voor hetzelfde pad → één finale diff&#10;✅ Zet bestandsmodi (100644/100755) correct voor added/deleted&#10;✅ Geen externe deps; getest met Python 3.12&#10;Verplicht -i (geen stdin fallback, zoals gevraagd).&#10;Help met -h, --help, of /?.&#10;Herkenningslogica:&#10;Eerst probeert het *** Begin Patch-blokken te parsen.&#10;Vinden we die niet, dan wordt een unified/generic git patch parser gebruikt:&#10;Groepeert per --- … / +++ …&#10;Bepaalt modus: new (add), delete, modify&#10;Neemt alle @@ hunks over en reconstrueert de doelversie (inclusief meerdere hunks per bestand).&#10;Output: --format patch|raw|both zoals eerder.&#10;Robuuster tegen “anders opgemaakte” ChatGPT-diffs en losse unified diffs." />
+    <option name="LAST_COMMIT_MESSAGE" value="De bedoeling is om een script te maken dat deze chatgpt diff van hierboven herwerkt naar een volledig git compatibel formaat door de chatgpt diff te gaan verfieren met de files zoals ze op het systeem staan, en dan de hunks juist invullen. Hou er rekening mee dat deze hunk informatie cumulatief is denk ik (graag nakijken) . als je ergens 10 lijnen toevoegt, heeft dit impact op de volgende hunk denk ik, en kan je mogelijks niet altijd de regel lijnen van de originele file gebruiken&#10;De tool negeert ongeldige hunk-ranges en reconstrueert de gewenste doelfile door de blokinhoud te interpreteren (+ = toevoegen, - = verwijderen, anders context), vergelijkt die met de huidige files op schijf, bouwt de juiste hunks met offsets en maakt 1 samengestelde patch. Meerdere updates van hetzelfde bestand worden automatisch samengevoegd.&#10;&#10;Belangrijkste features&#10;✅ Herkent *** Update File: …, *** Add File: …, *** Delete File: …&#10;✅ Verwerkt inhoud na @@ (of heel blok) als doelversie van het bestand&#10;(regels met + → opnemen zonder +, regels met - → weglaten)&#10;✅ Controleert tegen files op je filesystem (repo root) en maakt correcte unified hunks (met context)&#10;✅ Houdt cumulatieve wijzigingen bij: meerdere blokken voor hetzelfde pad → één finale diff&#10;✅ Zet bestandsmodi (100644/100755) correct voor added/deleted&#10;✅ Geen externe deps; getest met Python 3.12&#10;Verplicht -i (geen stdin fallback, zoals gevraagd).&#10;Help met -h, --help, of /?.&#10;Herkenningslogica:&#10;Eerst probeert het *** Begin Patch-blokken te parsen.&#10;Vinden we die niet, dan wordt een unified/generic git patch parser gebruikt:&#10;Groepeert per --- … / +++ …&#10;Bepaalt modus: new (add), delete, modify&#10;Neemt alle @@ hunks over en reconstrueert de doelversie (inclusief meerdere hunks per bestand).&#10;Output: --format patch|raw|both zoals eerder.&#10;Robuuster tegen “anders opgemaakte” ChatGPT-diffs en losse unified diffs." />
   </component>
   <component name="com.intellij.coverage.CoverageDataManagerImpl">
     <SUITE FILE_PATH="coverage/chatgpt_patch_to_git$chatgpt_patch_to_git.coverage" NAME="chatgpt_patch_to_git Coverage Results" MODIFIED="1756549544000" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />

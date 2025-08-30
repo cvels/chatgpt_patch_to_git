@@ -1,36 +1,49 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-chatgpt_patch_to_git.py — Converteer ChatGPT-achtige patches én gewone unified diffs
-naar (1) git-compatibele unified patch (-p), (2) git --raw regels.
+chatgpt_patch_to_git.py
+Converteer ChatGPT '*** Begin Patch' en/of (rommelige) unified diffs naar:
+  1) git-compatibele unified patch (-p)  -> --format patch
+  2) git --raw regels                    -> --format raw
+  3) beide                               -> --format both
 
-Gebruik:
-  python chatgpt_patch_to_git.py -i INPUT.diff -r /pad/naar/repo -o out.patch --format patch
-  python chatgpt_patch_to_git.py -i INPUT.diff -r . --format raw
-  python chatgpt_patch_to_git.py -i INPUT.diff --format both -o out.patch
-
-Opties:
-  -i/--input    : verplicht, pad naar patch/diff
-  -r/--repo-root: repo root (default .)
-  -o/--output   : (alleen voor patch/both) unified patch output-bestand
-  --format      : patch | raw | both (default: patch)
-  --crlf        : normaliseer CRLF->LF voor diff-berekening
-  --no-index    : sla 'index …' headers over in patch
+Belangrijk:
+- GEEN stdin fallback: -i/--input is verplicht.
+- Help alias: /? werkt zoals -h/--help.
+- Robuuste parser: ondersteunt
+    * ChatGPT *** Begin/End Patch blokken (Update/Add/Delete File)
+    * Unified diffs met of zonder 'diff --git'
+    * Lege regels tussen +++ en eerste @@ (worden gestript)
+    * /dev/null voor Add/Delete
+- Rekent hunks opnieuw uit t.o.v. de bestanden op schijf (offsets/contexts kloppen).
+- CRLF→LF normalisatie standaard AAN (--keep-crlf om uit te zetten).
+- Padprefix in output configureerbaar: --emit-prefix ab | none
+    * ab   -> a/… & b/…  (gebruik git apply -p1)
+    * none -> geen prefix (gebruik git apply -p0)
 """
 
 from __future__ import annotations
-import argparse, os, re, sys, stat, hashlib, difflib
+import argparse
+import hashlib
+import difflib
+import os
+import re
+import stat
+import sys
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-# ==== Logging ====
-def log(msg: str): print(f"[chatgpt2git] {msg}", file=sys.stderr)
+# ---------- Logging ----------
+def log(msg: str) -> None:
+    print(f"[chatgpt2git] {msg}", file=sys.stderr)
 
-# ==== Helpers ====
+# ---------- Helpers ----------
 def read_text(p: Path) -> str:
     return p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
 
 def normalize_lines(s: str, force_unix: bool) -> List[str]:
-    if force_unix: s = s.replace("\r\n", "\n")
+    if force_unix:
+        s = s.replace("\r\n", "\n")
     return s.splitlines(keepends=False)
 
 def file_mode_str(p: Path) -> str:
@@ -45,6 +58,10 @@ def fake_index_hash(s: str) -> str:
     return hashlib.sha1(s.encode("utf-8")).hexdigest()[:7]
 
 def git_blob_sha1(lines: List[str]) -> str:
+    """
+    Echte Git v1 blob-id: sha1('blob {size}\\0{data}')
+    (We nemen '\n'.join(lines) als inhoud)
+    """
     data = ("\n".join(lines)).encode("utf-8")
     header = f"blob {len(data)}\0".encode("utf-8")
     return hashlib.sha1(header + data).hexdigest()
@@ -54,13 +71,11 @@ def unprefix(line: str) -> tuple[str, str]:
     if line.startswith("-"): return ("DEL", line[1:])
     return ("CTX", line)
 
-# ==== Extract target content from “hunk-like” bodies ====
+# ---------- Hunk-ish → doelinhoud ----------
 def extract_target_from_hunkish(lines: List[str]) -> List[str]:
     """
-    Interpreteer hunk-achtige content (regels met ' ', '+', '-') als de
-    DOEL-versie van het bestand:
-      + en ' ' komen in de output; - wordt weggelaten.
-    '@@' regels worden genegeerd (scheiding/hunk headers).
+    Interpreteer de body als DOEL-versie:
+      + en ' ' → behouden, - → weglaten, @@ → overslaan.
     """
     out: List[str] = []
     for ln in lines:
@@ -71,15 +86,15 @@ def extract_target_from_hunkish(lines: List[str]) -> List[str]:
             out.append(body)
     return out
 
-# ==== PARSER 1: ChatGPT *** Begin/End Patch ====
+# ---------- Parser 1: ChatGPT *** Begin/End Patch ----------
 RE_BEGIN = re.compile(r"^\*\*\*\s+Begin Patch\s*$")
 RE_END   = re.compile(r"^\*\*\*\s+End Patch\s*$")
 RE_HDR   = re.compile(r"^\*\*\*\s+(Update|Add|Delete)\s+File:\s+(.+?)\s*$", re.I)
 
 def parse_chatgpt_blocks(text: str) -> List[Tuple[str, str, List[str]]]:
     """
-    Retourneert lijst van (action, rel_path, content_lines)
-    action ∈ {'update','add','delete'}.
+    -> lijst van (action, rel_path, content_lines)
+       action ∈ {'update','add','delete'}
     """
     lines = text.splitlines()
     i, blocks = 0, []
@@ -90,49 +105,62 @@ def parse_chatgpt_blocks(text: str) -> List[Tuple[str, str, List[str]]]:
         if i >= len(lines): break
         m = RE_HDR.match(lines[i])
         if not m:
-            # Skip tot End
-            while i < len(lines) and not RE_END.match(lines[i]): i += 1
+            while i < len(lines) and not RE_END.match(lines[i]):
+                i += 1
             if i < len(lines): i += 1
             continue
         action = m.group(1).lower()
         rel    = m.group(2).strip()
         i += 1
-        content: List[str] = []
+        body: List[str] = []
         while i < len(lines) and not RE_END.match(lines[i]):
-            content.append(lines[i]); i += 1
+            body.append(lines[i]); i += 1
         if i < len(lines): i += 1
-        blocks.append((action, rel, content))
+        blocks.append((action, rel, body))
     return blocks
 
-# ==== PARSER 2: Unified / git-like patch ====
-# Variaties die we ondersteunen:
-#   diff --git a/path b/path
-#   --- a/path    +++ b/path
-#   --- /dev/null (Add)  of  +++ /dev/null (Delete)
+# ---------- Parser 2: Unified / git-like patch ----------
 RE_DIFF_GIT = re.compile(r"^diff --git a/(.+?) b/(.+?)\s*$")
 RE_FROM     = re.compile(r"^---\s+(?P<from>.+?)\s*$")
 RE_TO       = re.compile(r"^\+\+\+\s+(?P<to>.+?)\s*$")
 
+def _strip_blank_between_headers_and_hunks(body: List[str]) -> List[str]:
+    """
+    Verwijder LEGE regels tussen '+++'-header en eerste '@@' (sanitizer).
+    Laat extended headers (bv. 'index …') ongemoeid.
+    """
+    out: List[str] = []
+    saw_hunk = False
+    for ln in body:
+        if not saw_hunk:
+            if ln.startswith('@@'):
+                saw_hunk = True
+                out.append(ln)
+            elif ln.strip() == "":
+                # lege regel vóór eerste @@ → skip
+                continue
+            else:
+                out.append(ln)  # extended header of ander signaal
+        else:
+            out.append(ln)
+    return out
+
 def parse_unified_patch(text: str) -> List[Tuple[str, str, List[str], str]]:
     """
-    Parse een “gewone” patch/unified diff.
-    Retourneert lijst tuples: (mode, rel_path, hunk_lines, source_hint)
-      mode: 'new' | 'delete' | 'modify'
-      rel_path: b/path (doelpad)
-      hunk_lines: alle regels NA de '+++' header (inclusief @@ en +/-/spatie)
-      source_hint: a/path of /dev/null (alleen voor debugging/log)
+    Parse “gewone” patch/unified diff.
+    -> lijst van (mode, rel_path, body_lines, source_hint)
+       mode: 'new'|'delete'|'modify'
+       rel_path: doelpad (zonder a/ of b/ prefix)
+       body_lines: alle regels na '+++' (inclusief @@ en +/-/spatie)
+       source_hint: a/path of /dev/null (debug-info)
     """
     lines = text.splitlines()
     i, blocks = 0, []
 
-    # We accepteren zowel met als zonder 'diff --git' headers
     while i < len(lines):
-        # Zoek een from/to header paar
-        # Eventuele "diff --git" negeren, maar bewaar pad als hint
+        # 'diff --git' is optioneel; negeren als we hem zien
         if RE_DIFF_GIT.match(lines[i]):
             i += 1
-            # Niet verplicht direct daaropvolgend, ga door naar FROM/TO
-            # (sommige patches hebben extra headers)
             continue
 
         m_from = RE_FROM.match(lines[i])
@@ -141,19 +169,18 @@ def parse_unified_patch(text: str) -> List[Tuple[str, str, List[str], str]]:
             continue
         i += 1
         if i >= len(lines): break
+
         m_to = RE_TO.match(lines[i])
         if not m_to:
-            # Geen to-header → geen geldig blok
+            # geen geldige to-header
             continue
         i += 1
 
         from_path = m_from.group("from").strip()
         to_path   = m_to.group("to").strip()
 
-        # Normaliseer paden: verwacht 'a/...' en 'b/...', of '/dev/null'
         def normp(p: str) -> str:
             if p == "/dev/null": return p
-            # strip leading a/ b/ als aanwezig
             if p.startswith("a/") or p.startswith("b/"):
                 return p[2:]
             return p
@@ -161,31 +188,26 @@ def parse_unified_patch(text: str) -> List[Tuple[str, str, List[str], str]]:
         src = normp(from_path)
         dst = normp(to_path)
 
-        # Verzamel hunk/body tot volgende '--- ' of EOF
+        # verzamel body tot volgende fileblok
         body: List[str] = []
         while i < len(lines):
-            if RE_FROM.match(lines[i]):
-                break
-            if RE_DIFF_GIT.match(lines[i]):
-                # Volgend fileblok start
+            if RE_FROM.match(lines[i]) or RE_DIFF_GIT.match(lines[i]):
                 break
             body.append(lines[i]); i += 1
 
-        # Mode bepalen
+        body = _strip_blank_between_headers_and_hunks(body)
+
         if src == "/dev/null" and dst != "/dev/null":
-            mode = "new"
-            rel  = dst
+            mode, rel = "new", dst
         elif dst == "/dev/null" and src != "/dev/null":
-            mode = "delete"
-            rel  = src
+            mode, rel = "delete", src
         else:
-            mode = "modify"
-            rel  = dst if dst != "/dev/null" else src
+            mode, rel = "modify", (dst if dst != "/dev/null" else src)
 
         blocks.append((mode, rel, body, src))
     return blocks
 
-# ==== Bouw originals/targets/modes ====
+# ---------- Bouw originals/targets/modes ----------
 def build_from_chatgpt(blocks: List[Tuple[str, str, List[str]]],
                        repo_root: Path, force_unix: bool):
     originals: Dict[str, List[str]] = {}
@@ -215,39 +237,61 @@ def build_from_unified(blocks: List[Tuple[str, str, List[str], str]],
             targets[rel] = []
             modes[rel] = "delete"
         else:
-            # 'new' en 'modify' reconstrueren doelbestand uit hunk-lines
             targets[rel] = extract_target_from_hunkish(body)
             modes[rel] = "new" if mode == "new" or not originals[rel] else "modify"
     return originals, targets, modes
 
-# ==== Maak unified patch of raw regels ====
+# ---------- Output: unified patch & raw ----------
 def make_unified(rel_path: str, orig: List[str], tgt: List[str],
-                 repo_root: Path, mode: str, include_index: bool) -> str:
-    a, b = f"a/{rel_path}", f"b/{rel_path}"
+                 repo_root: Path, mode: str,
+                 include_index: bool, emit_prefix: str) -> str:
+    """
+    emit_prefix: 'ab' of 'none'
+    """
+    if emit_prefix == "ab":
+        a_lbl = f"a/{rel_path}"
+        b_lbl = f"b/{rel_path}"
+        fromfile, tofile = a_lbl, b_lbl
+        fromlabel = f"--- {a_lbl}"
+        tolabel   = f"+++ {b_lbl}"
+        diffgit_l = f"diff --git {a_lbl} {b_lbl}"
+    else:
+        fromfile, tofile = rel_path, rel_path
+        fromlabel = f"--- {rel_path}"
+        tolabel   = f"+++ {rel_path}"
+        diffgit_l = f"diff --git {rel_path} {rel_path}"
+
     perm = file_mode_str(repo_root / rel_path)
-    hdr = [f"diff --git {a} {b}"]
+    hdr = [diffgit_l]
+
     if mode == "new":
         hdr += [f"new file mode {perm}"]
-        if include_index: hdr += [f"index {fake_index_hash(rel_path)}..{fake_index_hash(rel_path+'-new')} {perm}"]
-        hdr += ["--- /dev/null", f"+++ {b}"]
-        diff = difflib.unified_diff([], tgt, fromfile="/dev/null", tofile=b, lineterm="\n", n=3)
+        if include_index:
+            hdr += [f"index {fake_index_hash(rel_path)}..{fake_index_hash(rel_path+'-new')} {perm}"]
+        hdr += ["--- /dev/null", tolabel]
+        diff = difflib.unified_diff([], tgt, fromfile="/dev/null", tofile=tofile, lineterm="\n", n=3)
     elif mode == "delete":
         hdr += [f"deleted file mode {perm}"]
-        if include_index: hdr += [f"index {fake_index_hash(rel_path)}..{fake_index_hash(rel_path+'-gone')} {perm}"]
-        hdr += [f"--- {a}", "+++ /dev/null"]
-        diff = difflib.unified_diff(orig, [], fromfile=a, tofile="/dev/null", lineterm="\n", n=3)
+        if include_index:
+            hdr += [f"index {fake_index_hash(rel_path)}..{fake_index_hash(rel_path+'-gone')} {perm}"]
+        hdr += [fromlabel, "+++ /dev/null"]
+        diff = difflib.unified_diff(orig, [], fromfile=fromfile, tofile="/dev/null", lineterm="\n", n=3)
     else:
-        if include_index: hdr += [f"index {fake_index_hash(rel_path)}..{fake_index_hash(rel_path+'-mod')} {perm}"]
-        hdr += [f"--- {a}", f"+++ {b}"]
-        diff = difflib.unified_diff(orig, tgt, fromfile=a, tofile=b, lineterm="\n", n=3)
+        if include_index:
+            hdr += [f"index {fake_index_hash(rel_path)}..{fake_index_hash(rel_path+'-mod')} {perm}"]
+        hdr += [fromlabel, tolabel]
+        diff = difflib.unified_diff(orig, tgt, fromfile=fromfile, tofile=tofile, lineterm="\n", n=3)
+
     body = list(diff)
+    # strip de ---/+++ die difflib ook produceert (we hebben ze al in hdr)
     if len(body) >= 2 and body[0].startswith('---') and body[1].startswith('+++'):
         body = body[2:]
     if not body:
         return ""
     return "\n".join(hdr + body).rstrip("\n") + "\n"
 
-def make_raw(rel_path: str, orig: List[str], tgt: List[str], repo_root: Path, mode: str) -> str:
+def make_raw(rel_path: str, orig: List[str], tgt: List[str],
+             repo_root: Path, mode: str) -> str:
     src_mode = "000000" if mode == "new" else file_mode_str(repo_root / rel_path)
     dst_mode = "000000" if mode == "delete" else file_mode_str(repo_root / rel_path)
     if mode == "new":
@@ -262,26 +306,31 @@ def make_raw(rel_path: str, orig: List[str], tgt: List[str], repo_root: Path, mo
         sha_src = git_blob_sha1(orig) if orig else "0" * 40
         sha_dst = git_blob_sha1(tgt)  if tgt  else "0" * 40
         if sha_src == sha_dst and src_mode == dst_mode:
-            return ""
+            return ""  # geen verandering
         status = "M"
     return f":{src_mode} {dst_mode} {sha_src[:7]} {sha_dst[:7]} {status}\t{rel_path}\n"
 
-# ==== Main ====
-def main():
-    # /? als help-aliased
+# ---------- Main ----------
+def main() -> None:
+    # Help alias
     if "/?" in sys.argv:
         sys.argv[sys.argv.index("/?")] = "--help"
 
     ap = argparse.ArgumentParser(
-        description="Converteer ChatGPT Begin/End Patch OF unified diffs naar git patch en/of raw.",
+        description="Converteer ChatGPT/unified diffs naar git patch en/of raw.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
     ap.add_argument("-i", "--input", required=True, help="Pad naar input patch/diff (verplicht)")
     ap.add_argument("-r", "--repo-root", default=".", help="Repo root")
     ap.add_argument("-o", "--output", help="Unified patch output (voor --format patch/both)")
-    ap.add_argument("--format", choices=["patch","raw","both"], default="patch", help="Uitvoerformaat(ten)")
-    ap.add_argument("--crlf", action="store_true", help="Normaliseer CRLF->LF voor diffberekening")
-    ap.add_argument("--no-index", action="store_true", help="Sla 'index …' headers over in patch")
+    ap.add_argument("--format", choices=["patch","raw","both"], default="patch",
+                    help="Uitvoerformaat(ten)")
+    ap.add_argument("--keep-crlf", action="store_true",
+                    help="Behoud CRLF; standaard normaliseren we CRLF→LF voor diff-berekening")
+    ap.add_argument("--no-index", action="store_true",
+                    help="Sla 'index …' headers in patch over")
+    ap.add_argument("--emit-prefix", choices=["ab","none"], default="ab",
+                    help="Gebruik a/ en b/ prefixen (ab) of geen (none) in patch-uitvoer")
     args = ap.parse_args()
 
     repo_root = Path(args.repo_root).resolve()
@@ -291,43 +340,54 @@ def main():
 
     text = Path(args.input).read_text(encoding="utf-8", errors="replace")
 
-    # 1) Probeer ChatGPT-stijl
     log("Stap 1/3: Parse ChatGPT of unified patch…")
-    cgpt_blocks = parse_chatgpt_blocks(text)
-
     originals: Dict[str, List[str]] = {}
     targets:   Dict[str, List[str]] = {}
     modes:     Dict[str, str] = {}
 
+    cgpt_blocks = parse_chatgpt_blocks(text)
     if cgpt_blocks:
         log(f"Gevonden ChatGPT-blokken: {len(cgpt_blocks)}")
-        originals, targets, modes = build_from_chatgpt(cgpt_blocks, repo_root, force_unix=args.crlf)
+        originals, targets, modes = build_from_chatgpt(
+            cgpt_blocks, repo_root, force_unix=(not args.keep_crlf)
+        )
     else:
-        # 2) Probeer unified/generic git patch
         uni_blocks = parse_unified_patch(text)
         if not uni_blocks:
             log("Geen geldige '*** Begin Patch' of unified '---/+++' blokken gevonden.")
             sys.exit(1)
         log(f"Gevonden unified diff-blokken: {len(uni_blocks)}")
-        originals, targets, modes = build_from_unified(uni_blocks, repo_root, force_unix=args.crlf)
+        originals, targets, modes = build_from_unified(
+            uni_blocks, repo_root, force_unix=(not args.keep_crlf)
+        )
 
-    # 3) RAW?
+    # RAW?
     raw_out: List[str] = []
-    if args.format in ("raw","both"):
-        log("Genereer RAW diff regels…")
+    if args.format in ("raw", "both"):
+        log("Stap 2/3: Genereer RAW diff regels…")
         for rel in sorted(targets.keys()):
             line = make_raw(rel, originals.get(rel, []), targets[rel], repo_root, modes.get(rel, "modify"))
-            if line: raw_out.append(line)
+            if line:
+                raw_out.append(line)
 
-    # 4) PATCH?
+    # PATCH?
     patch_out: List[str] = []
-    if args.format in ("patch","both"):
-        log("Genereer unified patch…")
+    if args.format in ("patch", "both"):
+        log("Stap 3/3: Genereer unified patch…")
         for rel in sorted(targets.keys()):
-            part = make_unified(rel, originals.get(rel, []), targets[rel], repo_root, modes.get(rel, "modify"), include_index=not args.no_index)
-            if part: patch_out.append(part)
+            part = make_unified(
+                rel,
+                originals.get(rel, []),
+                targets[rel],
+                repo_root,
+                modes.get(rel, "modify"),
+                include_index=(not args.no_index),
+                emit_prefix=args.emit_prefix,
+            )
+            if part:
+                patch_out.append(part)
 
-    # 5) Uitvoer
+    # Uitvoer
     if args.format == "raw":
         sys.stdout.write("".join(raw_out))
     elif args.format == "patch":
